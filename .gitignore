@@ -1,0 +1,14 @@
+# Build output
+*.exe
+nightwatch
+
+# Test and coverage artifacts
+*.test
+coverage.out
+
+# Local environment: never commit keys
+.env
+.env.local
+
+# Logs
+*.log
