@@ -1,15 +1,17 @@
 package session
 
 import (
-	"github.com/ruet/nightwatch/internal/apierr"
-	"github.com/ruet/nightwatch/internal/model"
+	"context"
+
+	"github.com/team-bit-bytes/night-watch/internal/apierr"
+	"github.com/team-bit-bytes/night-watch/internal/model"
 )
 
 // Decider routes an event to the session of its night.
 //
 // Problem Statement §6: every night has its own new session_id, and nights
-// are fully isolated. Different sessions run fully in parallel and never share
-// state.
+// are fully isolated. Different sessions run fully in parallel and never
+// share state.
 type Decider struct {
 	registry *Registry
 }
@@ -23,10 +25,20 @@ func NewDecider(registry *Registry) *Decider {
 //
 // Problem Statement §8.4: UNKNOWN_SESSION when the session_id has had no
 // SESSION_START.
-func (d *Decider) Decide(e *model.Event) (*model.Response, *apierr.Error) {
+func (d *Decider) Decide(ctx context.Context, e *model.Event, raw map[string]any) (*model.Response, *apierr.Error) {
+	hash := payloadHash(raw)
+
 	s := d.registry.Get(e.SessionID)
 	if s == nil {
-		return nil, apierr.New(apierr.CodeUnknownSession)
+		// The SESSION_START creates the night.
+		//
+		// Problem Statement §6: seq 1 is always SESSION_START and the
+		// grader sends it alone, waiting for the ACK.
+		if e.Type != model.TypeSessionStart {
+			return nil, apierr.New(apierr.CodeUnknownSession)
+		}
+		s = &Session{ID: e.SessionID}
+		d.registry.create(e.SessionID, s)
 	}
-	return s.Decide(e)
+	return s.Decide(ctx, e, hash)
 }

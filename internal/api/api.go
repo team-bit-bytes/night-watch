@@ -4,15 +4,16 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log"
 	"net/http"
 	"time"
 
-	"github.com/ruet/nightwatch/internal/apierr"
-	"github.com/ruet/nightwatch/internal/model"
-	"github.com/ruet/nightwatch/internal/validate"
+	"github.com/team-bit-bytes/night-watch/internal/apierr"
+	"github.com/team-bit-bytes/night-watch/internal/model"
+	"github.com/team-bit-bytes/night-watch/internal/validate"
 )
 
 // maxBodyBytes caps the request body. A night event is small; this is a guard
@@ -25,8 +26,9 @@ const maxBodyBytes = 1 << 20
 // the API package stay free of session state.
 type Decider interface {
 	// Decide handles one event of a session. It returns either a response or
-	// an error with a status and a code.
-	Decide(e *model.Event) (*model.Response, *apierr.Error)
+	// an error with a status and a code. The raw body is passed so the
+	// session can compute the payload hash.
+	Decide(ctx context.Context, e *model.Event, raw map[string]any) (*model.Response, *apierr.Error)
 }
 
 // Handler holds the HTTP dependencies of the service.
@@ -87,7 +89,7 @@ func (s *Handler) handleDecide(w http.ResponseWriter, r *http.Request) {
 	// Recover a panic per request and still return JSON.
 	//
 	// Agent.md §2: never return 5xx on bad input; recover panics per request.
-	resp, apiErr := s.safeDecide(event)
+	resp, apiErr := s.safeDecide(r.Context(), event, map[string]any(raw))
 	if apiErr != nil {
 		writeError(w, apiErr)
 		return
@@ -99,7 +101,7 @@ func (s *Handler) handleDecide(w http.ResponseWriter, r *http.Request) {
 //
 // A panic is a bug, but a crashed request must not take the night down with
 // it, and the grader times out a request that never answers.
-func (s *Handler) safeDecide(e *model.Event) (resp *model.Response, apiErr *apierr.Error) {
+func (s *Handler) safeDecide(ctx context.Context, e *model.Event, raw map[string]any) (resp *model.Response, apiErr *apierr.Error) {
 	defer func() {
 		if r := recover(); r != nil {
 			s.logger.Printf("panic while deciding session=%s seq=%d type=%s: %v",
@@ -108,7 +110,7 @@ func (s *Handler) safeDecide(e *model.Event) (resp *model.Response, apiErr *apie
 			apiErr = apierr.New(apierr.CodeInvalidField)
 		}
 	}()
-	return s.decider.Decide(e)
+	return s.decider.Decide(ctx, e, raw)
 }
 
 // writeJSON writes a JSON body with the given status.

@@ -3,7 +3,7 @@ package validate
 import (
 	"testing"
 
-	"github.com/ruet/nightwatch/internal/apierr"
+	"github.com/team-bit-bytes/night-watch/internal/apierr"
 )
 
 // decodeAndValidate runs the full path a request takes.

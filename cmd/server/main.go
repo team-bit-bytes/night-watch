@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ruet/nightwatch/internal/api"
-	"github.com/ruet/nightwatch/internal/session"
+	"github.com/team-bit-bytes/night-watch/internal/api"
+	"github.com/team-bit-bytes/night-watch/internal/session"
 )
 
 func main() {

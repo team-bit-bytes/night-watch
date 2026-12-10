@@ -1,14 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/ruet/nightwatch/internal/apierr"
-	"github.com/ruet/nightwatch/internal/model"
+	"github.com/team-bit-bytes/night-watch/internal/apierr"
+	"github.com/team-bit-bytes/night-watch/internal/model"
 )
 
 // stubDecider answers with a fixed response, or a fixed error.
@@ -20,7 +21,7 @@ type stubDecider struct {
 	got     *model.Event
 }
 
-func (s *stubDecider) Decide(e *model.Event) (*model.Response, *apierr.Error) {
+func (s *stubDecider) Decide(ctx context.Context, e *model.Event, raw map[string]any) (*model.Response, *apierr.Error) {
 	s.got = e
 	if s.panicIn {
 		panic("boom")

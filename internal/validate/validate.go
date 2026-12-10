@@ -15,8 +15,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ruet/nightwatch/internal/apierr"
-	"github.com/ruet/nightwatch/internal/model"
+	"github.com/team-bit-bytes/night-watch/internal/apierr"
+	"github.com/team-bit-bytes/night-watch/internal/model"
 )
 
 // Raw is a decoded request body: the JSON object as a generic map.
