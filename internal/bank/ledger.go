@@ -130,6 +130,18 @@ func (l *Ledger) Release(accountID string, amount int64) {
 	l.balances[accountID] += amount
 }
 
+// Capture turns a reservation into a final debit.
+//
+// Problem Statement §10.4: LEGIT turns the reservation into a final debit.
+//
+// The reservation already lowered the available balance, so capturing it does
+// not move money a second time: the reserved amount simply stays taken. Only
+// the credit of an INTERNAL transfer still has to happen.
+func (l *Ledger) Capture(accountID string, amount int64) {
+	_ = accountID
+	_ = amount
+}
+
 // OpenHold records a new hold and takes one unit of analyst capacity.
 //
 // Problem Statement §10.3: the analysts can take at most

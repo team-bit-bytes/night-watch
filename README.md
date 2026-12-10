@@ -61,7 +61,6 @@ internal/history/ # per-session event history and feature computation
 internal/rules/ # compiled rule types, the evaluator, the operators
 internal/compiler/ # English -> compiled rules
 internal/keywords/ # the keyword table as Go data
-internal/store/ # optional Postgres write-behind event log and replay
 ```
 
 ### The three decisions that shape the code
@@ -86,24 +85,31 @@ go build -o nightwatch ./cmd/server
 PORT=8080 ./nightwatch
 ```
 
+Or with Docker:
+
+```bash
+docker build -t night-watch .
+docker run -p 8080:8080 -e PORT=8080 night-watch
+```
+
 `GET /health` answers as soon as the process is up.
 
 ## Testing
 
 ```bash
 go vet ./...
-go test -race ./...
+go test -race -count=1 ./...
 ```
 
-The suite currently covers:
+The suite covers:
 
 1. **Night 0** — `docs/Night_Watch_Night_0.json` replayed in file order, honouring the out-of-order wave (seq 4 is delivered before seq 3, ~50 ms apart), asserting status, decision, reason codes, matched rules, actions, balance and every `facts` value.
 2. **Night 0 concurrent** — the same night delivered as a rush of overlapping requests on one session, under the race detector.
-3. **Compiler** — the Night 0 ruleset compiles, and the required facts of each rule are pinned to their exact read order.
-4. **Validation** — every error code the API can return, plus absent/`null`/wrong-type field handling.
-5. **API** — `/health`, unknown route and method, panic recovery.
-
-Still to be written: per-operator edge cases, per-feature window tables, ledger pipeline branches (freeze, hold capacity, verdict release and capture), and the full sequencer matrix (payload mismatch, stale sequence, gap timeout, many nights in parallel).
+3. **Ledger, verdicts, & sequencer** — frozen accounts, insufficient funds, per-Dhaka-hour hold capacity, freeze actions, `INTERNAL` transfers, analyst verdict release/capture/`confirmed_fraud`, duplicate responses, payload mismatches, stale sequences, gap timeouts, and session isolation.
+4. **History & features** — window boundary edges (`[t-W, t]`), current-event inclusion, missing keys, floor-rounded `mins_since_*`, and built-in facts.
+5. **Rule engine** — all operators (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains_any` with Unicode NFC + lowercasing, `is_missing`), missing/null/type-mismatch semantics, `not` flipping, and multi-rule resolution.
+6. **Compiler** — Night 0 rulesets, required-fact read order, disabled-rule fact exclusion, expanded keyword/alias patterns, and plain-word enum shorthands.
+7. **Validation & API** — every error code the API can return, absent/`null`/wrong-type field handling, `/health`, unknown route/method, and panic recovery.
 
 The practice night is **not** the test set. The hidden nights use other accounts, other rulesets and other thresholds, so no answer is ever hard-coded.
 

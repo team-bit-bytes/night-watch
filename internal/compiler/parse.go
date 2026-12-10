@@ -62,7 +62,7 @@ func parseCondition(text string) rules.Condition {
 	if loc := reAllOf.FindStringIndex(text); loc != nil {
 		return rules.Condition{Kind: rules.KindAll, All: parseList(text[loc[1]:])}
 	}
-	if loc := reAnyOf.FindStringIndex(text); loc != nil {
+	if loc := reAnyOf.FindStringIndex(text); loc != nil && !precededByWord(text, loc[0], "contains") {
 		return rules.Condition{Kind: rules.KindAny, Any: parseList(text[loc[1]:])}
 	}
 
@@ -83,8 +83,10 @@ func parseCondition(text string) rules.Condition {
 	}
 
 	// "either ... or ..." is an any.
-	if parts := splitOnConnector(text, reEitherOr); len(parts) == 2 {
-		return rules.Condition{Kind: rules.KindAny, Any: parseAll(parts)}
+	if loc := findTopLevel(text, reEitherOr); loc != nil && !precededByWord(text, loc[0], "is") && !precededByWord(text, loc[0], "contains") {
+		if parts := splitOnConnector(text, reEitherOr); len(parts) == 2 {
+			return rules.Condition{Kind: rules.KindAny, Any: parseAll(parts)}
+		}
 	}
 
 	// "both ... and ..." is an all.
@@ -95,11 +97,23 @@ func parseCondition(text string) rules.Condition {
 	// A top-level ", " list of conjuncts.
 	//
 	// Rule Language §1.7: a spoken list is a group of conditions.
-	if parts := splitTopLevel(text, ", "); len(parts) > 1 {
-		return rules.Condition{Kind: rules.KindAll, All: parseAll(parts)}
+	// Skip splitting when the comma is part of a leaf list operator ("is one of A, B" or "contains any of these, ignoring case: ...").
+	if !isLeafListPhrase(text) {
+		if parts := splitTopLevel(text, ", "); len(parts) > 1 {
+			return rules.Condition{Kind: rules.KindAll, All: parseAll(parts)}
+		}
 	}
 
 	return parseLeaf(text)
+}
+
+func precededByWord(text string, idx int, word string) bool {
+	prefix := strings.TrimSpace(strings.ToLower(text[:idx]))
+	return strings.HasSuffix(prefix, word)
+}
+
+func isLeafListPhrase(text string) bool {
+	return reContainsAny.MatchString(text) || reIsOneOf.MatchString(text) || reIsNoneOf.MatchString(text)
 }
 
 // parseAll reads each part of a group.

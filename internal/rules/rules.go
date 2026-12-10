@@ -155,13 +155,14 @@ type Result struct {
 // in this one function so that it can be flipped in minutes: the alternative
 // reading is that the last matched rule wins.
 func Resolve(matches []Match, def Outcome) Result {
-	res := Result{Decision: def.Decision, ReasonCodes: []string{def.Reason}}
-
 	if len(matches) == 0 {
-		return res
+		return Result{Decision: def.Decision, ReasonCodes: []string{def.Reason}}
 	}
 
-	res.MatchedRules = make([]string, 0, len(matches))
+	res := Result{
+		MatchedRules: make([]string, 0, len(matches)),
+		ReasonCodes:  make([]string, 0, len(matches)),
+	}
 	seen := make(map[string]bool, len(matches))
 	hasOther := false
 
@@ -181,8 +182,8 @@ func Resolve(matches []Match, def Outcome) Result {
 	}
 
 	// The most severe matched decision wins.
-	decision := def.Decision
-	for _, m := range matches {
+	decision := matches[0].Outcome.Decision
+	for _, m := range matches[1:] {
 		if severity(m.Outcome.Decision) > severity(decision) {
 			decision = m.Outcome.Decision
 		}

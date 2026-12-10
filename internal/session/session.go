@@ -110,8 +110,12 @@ func (s *Session) Decide(ctx context.Context, e *model.Event, hash string) (*mod
 // It is used for a duplicate of the SESSION_START.
 func (s *Session) seqResponse(seq int64, hash string) (*model.Response, *apierr.Error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	st, ok := s.night.seq.stored[seq]
+	n := s.night
+	s.mu.Unlock()
+	if n == nil {
+		return nil, apierr.New(apierr.CodeStaleSeq)
+	}
+	st, ok := n.seq.storedResponse(seq)
 	if !ok {
 		return nil, apierr.New(apierr.CodeStaleSeq)
 	}

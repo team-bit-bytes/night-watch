@@ -47,6 +47,15 @@ func parseLeaf(text string) rules.Condition {
 		return neverMatch()
 	}
 
+	lower := strings.ToLower(text)
+	// Rule Language §1.7: empty list / empty group phrases.
+	if strings.Contains(lower, "all of an empty list of conditions") {
+		return rules.Condition{Kind: rules.KindAll}
+	}
+	if strings.Contains(lower, "one of an empty list of values") {
+		return rules.Condition{Kind: rules.KindAny}
+	}
+
 	// is_missing is checked first: it has no value.
 	if loc := reIsMissing.FindStringIndex(text); loc != nil {
 		fact, ok := matchFact(text[:loc[0]])
@@ -97,6 +106,11 @@ func parseLeaf(text string) rules.Condition {
 			Op:    rules.OpIn,
 			Value: rules.ArrayValue(parseStringList(text[loc[1]:])),
 		}
+	}
+
+	// Age-band shorthands ("aged 60 or more") must run before boundary matching.
+	if cond, ok := matchAgeBandShorthand(lower); ok {
+		return cond
 	}
 
 	// A comparison with a boundary.
@@ -159,8 +173,84 @@ func parseLeaf(text string) rules.Condition {
 		}
 	}
 
+	// Plain-word published enum and event-type shorthands (Rule Language §1.7).
+	if cond, ok := matchShorthand(lower); ok {
+		return cond
+	}
+
 	// Anything else is a truthiness test, which the language does not have.
 	return neverMatch()
+}
+
+var ageBandPatterns = []struct {
+	re  *regexp.Regexp
+	val string
+}{
+	{re: regexp.MustCompile(`\baged 60 or more\b`), val: "60+"},
+	{re: regexp.MustCompile(`\baged (18-25|26-35|36-45|46-59)\b`)},
+}
+
+func matchAgeBandShorthand(lower string) (rules.Condition, bool) {
+	for _, p := range ageBandPatterns {
+		m := p.re.FindStringSubmatch(lower)
+		if m == nil {
+			continue
+		}
+		val := p.val
+		if val == "" && len(m) > 1 {
+			val = m[1]
+		}
+		return rules.Condition{
+			Kind:  rules.KindLeaf,
+			Fact:  "event.customer.age_band",
+			Op:    rules.OpEQ,
+			Value: rules.StringValue(val),
+		}, true
+	}
+	return rules.Condition{}, false
+}
+
+var shorthandPatterns = []struct {
+	re   *regexp.Regexp
+	fact string
+	val  string
+}{
+	// Rails (event.rail)
+	{re: regexp.MustCompile(`\b(?:sent by|over|via|rail is|by) (npsb|beftn|rtgs|internal)\b`), fact: "event.rail"},
+	{re: regexp.MustCompile(`\b(npsb|beftn|rtgs|internal) transfer\b`), fact: "event.rail"},
+	// Customer segments (event.customer.segment)
+	{re: regexp.MustCompile(`\b(student|salaried|business|elderly|general) customers?\b`), fact: "event.customer.segment"},
+	{re: regexp.MustCompile(`\bexpat[ _]family customers?\b`), fact: "event.customer.segment", val: "EXPAT_FAMILY"},
+	// Entry modes (event.entry_mode)
+	{re: regexp.MustCompile(`\b(?:entry mode is |used )?(online)\b`), fact: "event.entry_mode", val: "ONLINE"},
+	{re: regexp.MustCompile(`\b(?:at a point of sale|point of sale|\bpos\b)\b`), fact: "event.entry_mode", val: "POS"},
+	// Event types (event.type)
+	{re: regexp.MustCompile(`\b(?:it's|it is|event is) (?:a |an )?transfer\b`), fact: "event.type", val: "TRANSFER"},
+	{re: regexp.MustCompile(`\b(?:it's|it is|event is) (?:a |an )?mfs cash-?out\b`), fact: "event.type", val: "MFS_CASHOUT"},
+	{re: regexp.MustCompile(`\b(?:it's|it is|event is) (?:a |an )?card payment\b`), fact: "event.type", val: "CARD_TXN"},
+	{re: regexp.MustCompile(`\b(?:it's|it is|event is) (?:a |an )?bill payment\b`), fact: "event.type", val: "BILL_PAY"},
+	{re: regexp.MustCompile(`\b(?:it's|it is|event is) (?:a |an )?salary credit\b`), fact: "event.type", val: "SALARY_CREDIT"},
+	{re: regexp.MustCompile(`\b(?:it's|it is|event is) (?:a |an )?incoming remittance\b`), fact: "event.type", val: "REMITTANCE_IN"},
+}
+
+func matchShorthand(lower string) (rules.Condition, bool) {
+	for _, p := range shorthandPatterns {
+		m := p.re.FindStringSubmatch(lower)
+		if m == nil {
+			continue
+		}
+		val := p.val
+		if val == "" && len(m) > 1 {
+			val = strings.ToUpper(m[1])
+		}
+		return rules.Condition{
+			Kind:  rules.KindLeaf,
+			Fact:  p.fact,
+			Op:    rules.OpEQ,
+			Value: rules.StringValue(val),
+		}, true
+	}
+	return rules.Condition{}, false
 }
 
 // isBooleanFact reports whether a fact holds a boolean.
@@ -169,7 +259,7 @@ func parseLeaf(text string) rules.Condition {
 // counterparty.is_new, counterparty.confirmed_fraud and txn.geo_is_home.
 func isBooleanFact(fact string) bool {
 	switch fact {
-	case "counterparty.is_new", "counterparty.confirmed_fraud", "txn.geo_is_home":
+	case "counterparty.is_new", "counterparty.confirmed_fraud", "txn.geo_is_home", "event.success":
 		return true
 	}
 	return false
@@ -243,6 +333,18 @@ func parseValue(text string) (rules.Value, bool) {
 		return rules.Missing, false
 	}
 
+	// Type-named values (Rule Language §1.7): "the number 1", "the string \"7000\"".
+	lower := strings.ToLower(text)
+	if strings.HasPrefix(lower, "the number ") {
+		if n, ok := parseInt(strings.TrimSpace(text[len("the number "):])); ok {
+			return rules.IntValue(n), true
+		}
+	}
+	if strings.HasPrefix(lower, "the string ") {
+		text = strings.TrimSpace(text[len("the string "):])
+		lower = strings.ToLower(text)
+	}
+
 	// A quoted string.
 	if strings.HasPrefix(text, `"`) {
 		end := strings.Index(text[1:], `"`)
@@ -253,7 +355,6 @@ func parseValue(text string) (rules.Value, bool) {
 	}
 
 	// A boolean.
-	lower := strings.ToLower(text)
 	if lower == "true" {
 		return rules.BoolValue(true), true
 	}
@@ -264,9 +365,17 @@ func parseValue(text string) (rules.Value, bool) {
 		return rules.Missing, false
 	}
 
-	// A number, possibly named as a type: "the number 1".
+	// A number, possibly followed by units like "Taka" or "minutes".
 	if n, ok := parseInt(text); ok {
 		return rules.IntValue(n), true
+	}
+	if fields := strings.Fields(text); len(fields) == 2 {
+		switch strings.ToLower(fields[1]) {
+		case "taka", "minute", "minutes", "day", "days":
+			if n, ok := parseInt(fields[0]); ok {
+				return rules.IntValue(n), true
+			}
+		}
 	}
 
 	// A plain word: a published enum value.
@@ -281,13 +390,17 @@ func parseValue(text string) (rules.Value, bool) {
 //
 // Rule Language §1.7: every element, in order.
 func parseStringList(text string) []rules.Value {
+	if strings.Contains(strings.ToLower(text), "empty list") {
+		return []rules.Value{}
+	}
 	out := make([]rules.Value, 0, 4)
 
 	items := splitTopLevel(text, ",")
 	expanded := make([]string, 0, len(items))
 	for _, item := range items {
-		expanded = append(expanded, splitTopLevel(item, " and ")...)
-		expanded = append(expanded, splitTopLevel(item, " or ")...)
+		for _, sub := range splitTopLevel(item, " and ") {
+			expanded = append(expanded, splitTopLevel(sub, " or ")...)
+		}
 	}
 
 	for _, item := range expanded {

@@ -65,7 +65,8 @@ func Builtin(name string, ctx *Context) Value {
 			return Missing
 		}
 		first = time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, ctx.Location)
-		eventDay := time.Date(e.TS.Year(), e.TS.Month(), e.TS.Day(), 0, 0, 0, 0, ctx.Location)
+		ts := e.TS.In(ctx.Location)
+		eventDay := time.Date(ts.Year(), ts.Month(), ts.Day(), 0, 0, 0, 0, ctx.Location)
 		return Int(int64(eventDay.Sub(first).Hours() / 24))
 
 	// counterparty.confirmed_fraud: an analyst confirmed the payee.

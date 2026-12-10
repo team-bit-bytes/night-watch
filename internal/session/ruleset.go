@@ -66,33 +66,29 @@ func (n *night) applyRulesUpdate(e *model.Event) (*model.Response, *apierr.Error
 func (n *night) applyVerdict(e *model.Event) (*model.Response, *apierr.Error) {
 	// The verdict is about an earlier event of the night.
 	ref, ok := n.seq.storedResponse(e.RefSeq)
-	if !ok {
+	if !ok || ref.resp == nil {
 		// Never processed, given up, or still in the future: no money effect.
 		return n.plainACK(e), nil
 	}
-	if ref.resp == nil || ref.resp.Decision != model.DecisionHold {
-		// Not a HOLD, or not a money event.
-		return n.plainACK(e), nil
-	}
 
-	hold := n.ledger.Hold(e.RefSeq)
-	if hold == nil {
-		// Already resolved.
-		return n.plainACK(e), nil
-	}
-
-	if e.Verdict == model.VerdictFraud {
-		// FRAUD returns the reserved amount to the sender.
-		n.ledger.Release(hold.AccountID, hold.Amount)
-	} else {
-		// LEGIT turns the reservation into a final debit, and on an INTERNAL
-		// transfer credits the receiving account.
-		n.ledger.Debit(hold.AccountID, hold.Amount)
-		if hold.ToAccountID != "" {
-			n.ledger.Credit(hold.ToAccountID, hold.Amount)
+	if ref.resp.Decision == model.DecisionHold {
+		if hold := n.ledger.Hold(e.RefSeq); hold != nil {
+			if e.Verdict == model.VerdictFraud {
+				// FRAUD returns the reserved amount to the sender.
+				n.ledger.Release(hold.AccountID, hold.Amount)
+			} else {
+				// LEGIT turns the reservation into a final debit. The reservation
+				// already lowered the available balance, so the amount stays taken
+				// and no second debit is made. On an INTERNAL transfer the
+				// receiving account is credited now.
+				n.ledger.Capture(hold.AccountID, hold.Amount)
+				if hold.ToAccountID != "" {
+					n.ledger.Credit(hold.ToAccountID, hold.Amount)
+				}
+			}
+			n.ledger.ResolveHold(e.RefSeq)
 		}
 	}
-	n.ledger.ResolveHold(e.RefSeq)
 
 	// A FRAUD verdict on a TRANSFER marks the payee as a confirmed fraudster.
 	//

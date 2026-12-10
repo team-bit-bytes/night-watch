@@ -70,7 +70,9 @@ func CompileRuleset(rs *model.Ruleset) ([]rules.CompiledRule, []string, error) {
 		c := Compile(rule.ID, rule.Text)
 		c.Priority = rule.Priority
 		compiled = append(compiled, c)
-		required = append(required, requiredFacts(c.When)...)
+		if rule.Enabled {
+			required = append(required, requiredFacts(c.When)...)
+		}
 	}
 
 	return compiled, dedupe(required), nil

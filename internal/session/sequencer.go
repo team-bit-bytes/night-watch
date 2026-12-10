@@ -48,6 +48,11 @@ type sequencer struct {
 	nextSeq int64
 	// buffer holds events that arrived before their turn.
 	buffer map[int64]*pending
+	// inFlight holds events that have claimed their turn and are being
+	// processed or waiting in the ready queue.
+	inFlight map[int64]*pending
+	// ready holds claimed events waiting for the active drain loop.
+	ready []*pending
 	// stored holds the answers of processed sequence numbers.
 	stored map[int64]stored
 	// gaveUp holds sequence numbers the night moved past without them.
@@ -67,6 +72,7 @@ func newSequencer(n *night, gapTimeout time.Duration) *sequencer {
 		night:      n,
 		nextSeq:    1,
 		buffer:     make(map[int64]*pending),
+		inFlight:   make(map[int64]*pending),
 		stored:     make(map[int64]stored),
 		gaveUp:     make(map[int64]bool),
 		gapTimeout: gapTimeout,
@@ -85,16 +91,22 @@ func newSequencer(n *night, gapTimeout time.Duration) *sequencer {
 func (s *sequencer) enqueue(ctx context.Context, e *model.Event, hash string) (*model.Response, *apierr.Error) {
 	s.mu.Lock()
 
-	// 1. A sequence number the night has already moved past.
+	// 1. A sequence number the night has already moved past or claimed.
 	if e.Seq < s.nextSeq {
-		st, ok := s.stored[e.Seq]
-		if ok {
+		if st, ok := s.stored[e.Seq]; ok {
 			s.mu.Unlock()
 			if st.hash != hash {
 				// A known seq arrives with a different payload.
 				return nil, apierr.New(apierr.CodePayloadMismatch)
 			}
 			return st.resp, st.err
+		}
+		if p, ok := s.inFlight[e.Seq]; ok {
+			s.mu.Unlock()
+			if p.hash != hash {
+				return nil, apierr.New(apierr.CodePayloadMismatch)
+			}
+			return waitFor(ctx, p)
 		}
 		if s.gaveUp[e.Seq] {
 			s.mu.Unlock()
@@ -106,7 +118,7 @@ func (s *sequencer) enqueue(ctx context.Context, e *model.Event, hash string) (*
 		return nil, apierr.New(apierr.CodePayloadMismatch)
 	}
 
-	// 2. The sequence number is already buffered or in flight.
+	// 2. The sequence number is already buffered.
 	if p, ok := s.buffer[e.Seq]; ok {
 		s.mu.Unlock()
 		if p.hash != hash {
@@ -119,8 +131,20 @@ func (s *sequencer) enqueue(ctx context.Context, e *model.Event, hash string) (*
 	// 3. The sequence number is the one the session expects next.
 	if e.Seq == s.nextSeq {
 		p := &pending{event: e, hash: hash, done: make(chan struct{})}
+		s.inFlight[e.Seq] = p
+		s.nextSeq++
+		s.stopGapTimerLocked()
+		s.drainReadyLocked()
+
+		if s.processing {
+			s.ready = append(s.ready, p)
+			s.mu.Unlock()
+			return waitFor(ctx, p)
+		}
+		s.processing = true
 		s.mu.Unlock()
-		s.process(p)
+
+		s.drain(p)
 		return waitFor(ctx, p)
 	}
 
@@ -147,45 +171,42 @@ func waitFor(ctx context.Context, p *pending) (*model.Response, *apierr.Error) {
 	}
 }
 
-// process runs an event through the night and stores its answer.
-//
-// It processes the event and then drains the buffer while the next sequence
-// number is present.
-//
-// Agent.md §4: step 3, s == nextSeq: process now, then drain the buffer while
-// the next seq is present.
-func (s *sequencer) process(p *pending) {
-	s.mu.Lock()
-	if s.processing {
-		// Another goroutine is draining; it will pick this up.
-		s.mu.Unlock()
-		return
-	}
-	s.processing = true
-	s.mu.Unlock()
-
-	defer func() {
-		s.mu.Lock()
-		s.processing = false
-		s.mu.Unlock()
-	}()
-
+// drain runs p and then drains any ready or buffered consecutive events.
+// Caller must have set s.processing = true before calling.
+func (s *sequencer) drain(p *pending) {
 	cur := p
 	for {
 		s.answer(cur)
 
-		// Drain the buffer while the next sequence number is present.
 		s.mu.Lock()
-		next, ok := s.buffer[s.nextSeq]
-		if ok {
-			delete(s.buffer, s.nextSeq)
+		s.drainReadyLocked()
+		if len(s.ready) > 0 {
+			cur = s.ready[0]
+			s.ready = s.ready[1:]
+			s.mu.Unlock()
+			continue
+		}
+		s.processing = false
+		if len(s.buffer) > 0 {
+			s.startGapTimerLocked()
 		}
 		s.mu.Unlock()
+		return
+	}
+}
 
+// drainReadyLocked moves any consecutive buffered events starting at s.nextSeq
+// into s.inFlight and s.ready. Caller holds s.mu.
+func (s *sequencer) drainReadyLocked() {
+	for {
+		next, ok := s.buffer[s.nextSeq]
 		if !ok {
 			return
 		}
-		cur = next
+		delete(s.buffer, s.nextSeq)
+		s.inFlight[s.nextSeq] = next
+		s.nextSeq++
+		s.ready = append(s.ready, next)
 	}
 }
 
@@ -197,6 +218,7 @@ func (s *sequencer) answer(p *pending) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	delete(s.inFlight, p.event.Seq)
 	p.resp = resp
 	p.err = err
 	if err == nil && resp != nil {
@@ -245,42 +267,45 @@ func (s *sequencer) startGapTimerLocked() {
 	s.timer = time.AfterFunc(s.gapTimeout, s.onGapTimeout)
 }
 
+func (s *sequencer) stopGapTimerLocked() {
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+}
+
 // onGapTimeout gives up the missing head slot and drains the buffer.
 //
 // Agent.md §4: on expiry, mark missing head slot(s) given up, advance
 // nextSeq, process buffered events in order.
 func (s *sequencer) onGapTimeout() {
 	s.mu.Lock()
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
+	s.stopGapTimerLocked()
+
+	if len(s.buffer) == 0 {
+		s.mu.Unlock()
+		return
 	}
 
 	// The head slot is missing: the night moves past it.
 	s.gaveUp[s.nextSeq] = true
 	s.nextSeq++
 
-	// Drain the buffer while the next sequence number is present.
-	var toProcess *pending
-	for {
-		p, ok := s.buffer[s.nextSeq]
-		if !ok {
-			break
-		}
-		delete(s.buffer, s.nextSeq)
-		s.nextSeq++
-		toProcess = p
-		break
+	// Move any consecutive buffered events into ready.
+	s.drainReadyLocked()
+
+	if len(s.ready) > 0 && !s.processing {
+		first := s.ready[0]
+		s.ready = s.ready[1:]
+		s.processing = true
+		s.mu.Unlock()
+		s.drain(first)
+		return
 	}
 
-	// If more of the buffer is present, the next gap needs its own timer.
-	more := len(s.buffer) > 0
-	if more {
+	// If buffered events remain behind another gap, restart the timer.
+	if len(s.buffer) > 0 && !s.processing {
 		s.startGapTimerLocked()
 	}
 	s.mu.Unlock()
-
-	if toProcess != nil {
-		s.process(toProcess)
-	}
 }
