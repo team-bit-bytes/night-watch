@@ -168,7 +168,11 @@ func splitOnConnector(text string, re *regexp.Regexp) []string {
 	// earlier "or" may belong to a boundary phrase such as "50000 Taka or
 	// more", so the boundary phrases are skipped.
 	if orLoc := findSeparatorOr(after); orLoc != nil {
-		return []string{before, after[orLoc[1]:]}
+		left := strings.TrimSpace(after[:orLoc[0]])
+		if b := strings.TrimSpace(before); b != "" {
+			left = b + " " + left
+		}
+		return []string{left, after[orLoc[1]:]}
 	}
 	return []string{before, after}
 }

@@ -47,10 +47,10 @@ var factPatterns = []factPattern{
 
 	// Transfer / MFS / Card / Bill windowed features.
 	{re: regexp.MustCompile(`largest[^.]*transfers?[^.]*in the (\d+) minutes? before`), fact: "f.tr_max_%dm", want: 1},
-	{re: regexp.MustCompile(`largest[^.]*MFS cash-?outs?[^.]*in the (\d+) minutes? before`), fact: "f.cash_max_%dm", want: 1},
-	{re: regexp.MustCompile(`different[^.]*MFS agents?[^.]*in the (\d+) minutes? before`), fact: "f.agents_%dm", want: 1},
-	{re: regexp.MustCompile(`MFS cash-?outs?[^.]*(?:same customer|customer)[^.]*in the (\d+) minutes? before`), fact: "f.cash_count_%dm", want: 1},
-	{re: regexp.MustCompile(`MFS cash-?outs?[^.]*in the (\d+) minutes? before`), fact: "f.cashouts_%dm", want: 1},
+	{re: regexp.MustCompile(`largest[^.]*mfs cash-?outs?[^.]*in the (\d+) minutes? before`), fact: "f.cash_max_%dm", want: 1},
+	{re: regexp.MustCompile(`different[^.]*mfs agents?[^.]*in the (\d+) minutes? before`), fact: "f.agents_%dm", want: 1},
+	{re: regexp.MustCompile(`mfs cash-?outs?[^.]*(?:same customer|customer)[^.]*in the (\d+) minutes? before`), fact: "f.cash_count_%dm", want: 1},
+	{re: regexp.MustCompile(`mfs cash-?outs?[^.]*in the (\d+) minutes? before`), fact: "f.cashouts_%dm", want: 1},
 	{re: regexp.MustCompile(`bill payments?[^.]*in the (\d+) minutes? before`), fact: "f.bills_%dm", want: 1},
 	{re: regexp.MustCompile(`largest[^.]*card payments?[^.]*in the (\d+) minutes? before`), fact: "f.card_max_%dm", want: 1},
 	{re: regexp.MustCompile(`small card payments?[^.]*in the (\d+) minutes? before`), fact: "f.small_card_%dm", want: 1},
@@ -61,7 +61,7 @@ var factPatterns = []factPattern{
 	{re: regexp.MustCompile(`different[^.]*(?:accounts?|senders?|payers?)[^.]*(?:same payee|payee account)[^.]*in the (\d+) minutes? before[^.]*(?:also counts|including)`), fact: "f.cp_senders_%dm", want: 1},
 	{re: regexp.MustCompile(`different[^.]*(?:accounts?|senders?|payers?)[^.]*(?:same payee|payee account)[^.]*in the (\d+) minutes? before`), fact: "f.payers_%dm", want: 1},
 	{re: regexp.MustCompile(`(?:sum|total amount)[^.]*transfers? or logins?[^.]*in the (\d+) minutes? before`), fact: "f.cust_amt_%dm", want: 1},
-	{re: regexp.MustCompile(`transfers? or MFS cash-?outs?[^.]*(?:same device|device)[^.]*(?:at least 10000|10000 or more)[^.]*in the (\d+) minutes? before`), fact: "f.dev_big_%dm", want: 1},
+	{re: regexp.MustCompile(`transfers? or mfs cash-?outs?[^.]*(?:same device|device)[^.]*(?:at least 10000|10000 or more)[^.]*in the (\d+) minutes? before`), fact: "f.dev_big_%dm", want: 1},
 	{re: regexp.MustCompile(`failed[^.]*logins?[^.]*(?:same device|device)[^.]*in the (\d+) minutes? before`), fact: "f.dev_fail_%dm", want: 1},
 	{re: regexp.MustCompile(`different[^.]*customers?[^.]*(?:same device|device)[^.]*in the (\d+) minutes? before`), fact: "f.dev_people_%dm", want: 1},
 	{re: regexp.MustCompile(`different[^.]*devices?[^.]*(?:same customer|customer)[^.]*in the (\d+) minutes? before`), fact: "f.devices_%dm", want: 1},
@@ -74,7 +74,7 @@ var factPatterns = []factPattern{
 	{re: regexp.MustCompile(`failed logins?[^.]*?in the (\d+) minutes? before`), fact: "f.failed_logins_%dm", want: 1},
 
 	// Latest-value features.
-	{re: regexp.MustCompile(`memo of the latest[^.]*(?:transfers? or MFS cash-?outs?|outgoing)`), fact: "f.last_out_memo", want: 0},
+	{re: regexp.MustCompile(`memo of the latest[^.]*(?:transfers? or mfs cash-?outs?|outgoing)`), fact: "f.last_out_memo", want: 0},
 	{re: regexp.MustCompile(`memo of the latest[^.]*transfer`), fact: "f.last_memo", want: 0},
 	{re: regexp.MustCompile(`method of the latest[^.]*password reset`), fact: "f.last_reset_method", want: 0},
 	{re: regexp.MustCompile(`new device of the latest[^.]*device change`), fact: "f.new_device", want: 0},
@@ -159,7 +159,7 @@ var factPatterns = []factPattern{
 	{re: regexp.MustCompile(`\bthe merchant\b`), fact: "event.merchant.id", want: 0},
 	{re: regexp.MustCompile(`\bentry mode\b|\bhow the card was used\b`), fact: "event.entry_mode", want: 0},
 	{re: regexp.MustCompile(`\bbiller category\b|\bkind of bill\b`), fact: "event.biller_category", want: 0},
-	{re: regexp.MustCompile(`\bthe MFS agent\b|\bagent\b`), fact: "event.agent_id", want: 0},
+	{re: regexp.MustCompile(`\bthe mfs agent\b|\bagent\b`), fact: "event.agent_id", want: 0},
 	{re: regexp.MustCompile(`\bthe card\b`), fact: "event.card_id", want: 0},
 	{re: regexp.MustCompile(`\bsource country\b`), fact: "event.source_country", want: 0},
 	{re: regexp.MustCompile(`\bthe source\b`), fact: "event.source", want: 0},
